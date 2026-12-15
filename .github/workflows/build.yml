@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir extracted
 
-          ZIP_FILE=$(find . -maxdepth 1 -iname "*.zip" -print -quit)
+          ZIP_FILE="./AudioSplitStudio_V1_Source_FIXED.zip"
 
           if [ -z "$ZIP_FILE" ]; then
             echo "No project ZIP found"
