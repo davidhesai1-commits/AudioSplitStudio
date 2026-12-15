@@ -22,19 +22,26 @@ jobs:
       - name: Extract project ZIP
         run: |
           mkdir extracted
-          ZIP_FILE=$(find . -maxdepth 1 -name "*.zip" -print -quit)
+
+          ZIP_FILE=$(find . -maxdepth 1 -iname "*.zip" -print -quit)
 
           if [ -z "$ZIP_FILE" ]; then
-            echo "No project ZIP found!"
+            echo "No project ZIP found"
             exit 1
           fi
 
           unzip -o "$ZIP_FILE" -d extracted
 
-          PROJECT_DIR=$(dirname "$(find extracted -type f \( -name settings.gradle -o -name settings.gradle.kts \) -print -quit)")
+          PROJECT_DIR=$(dirname "$(find extracted -type f -name settings.gradle -o -name settings.gradle.kts | head -1)")
 
-          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "extracted" ]; then
-            echo "Could not locate Android project!"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            PROJECT_DIR=$(dirname "$(find extracted -type f -name build.gradle -path '*/app/*' | head -1)")
+            PROJECT_DIR=$(dirname "$PROJECT_DIR")
+          fi
+
+          if [ ! -d "$PROJECT_DIR/app" ]; then
+            echo "Android project not found"
+            find extracted -maxdepth 4 -type d
             exit 1
           fi
 
@@ -42,37 +49,32 @@ jobs:
 
       - name: Fix XML ampersands
         run: |
-          python3 - <<'PY'
+          python3 - "$PROJECT_DIR" <<'PY'
           from pathlib import Path
           import re
-          import os
+          import sys
 
-          root = Path(os.environ["PROJECT_DIR"])
+          root = Path(sys.argv[1])
 
-          for p in root.rglob("activity_main.xml"):
+          for p in root.rglob("*.xml"):
               s = p.read_text(encoding="utf-8")
-              s = re.sub(
+              fixed = re.sub(
                   r'&(?!amp;|lt;|gt;|quot;|apos;|#\d+;|#x[0-9a-fA-F]+;)',
                   '&amp;',
                   s
               )
-              p.write_text(s, encoding="utf-8")
-              print("Fixed:", p)
+              if fixed != s:
+                  p.write_text(fixed, encoding="utf-8")
+                  print("Fixed:", p)
           PY
 
       - name: Build APK
         run: |
-          if [ -f ./gradlew ]; then
-            chmod +x ./gradlew
-            ./gradlew --no-daemon assembleDebug
-          else
-            gradle --no-daemon assembleDebug
-          fi
-        working-directory: ${{ env.PROJECT_DIR }}
+          cd "$PROJECT_DIR"
+          gradle assembleDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: AudioSplitStudio-APK
-          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+          path: ${{ env.PROJECT_DIR }}/app/build/outputs/apk/debug/app-debug.apk
